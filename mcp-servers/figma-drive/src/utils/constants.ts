@@ -89,11 +89,47 @@ export const MESES: Record<number, string> = {
   9: 'Setembro', 10: 'Outubro', 11: 'Novembro', 12: 'Dezembro',
 };
 
-/** Padrão oficial das pastas de mês no Drive: "06. JUNHO" */
+/**
+ * Padrão das pastas de mês no Drive: "07. Julho" (Title Case).
+ * A estrutura nova (piloto Dra. Amandia) usa Title Case — "04. Abril", "05. Maio".
+ * A busca continua por `contains` case-insensitive, então meses legados em
+ * UPPERCASE ("06. JUNHO") ainda são encontrados; só a criação segue o padrão novo.
+ */
 export function monthFolderName(mesNum: number): string {
   const nome = MESES[mesNum];
   if (!nome) throw new Error(`Mes invalido '${mesNum}'.`);
-  return `${String(mesNum).padStart(2, '0')}. ${nome.toUpperCase()}`;
+  return `${String(mesNum).padStart(2, '0')}. ${nome}`;
+}
+
+/**
+ * Dias da semana em pt-BR (índice getUTCDay: 0=domingo … 6=sábado),
+ * capitalizados e sem o sufixo "-feira" — padrão das pastas de data da estrutura nova.
+ */
+export const DIAS_SEMANA: Record<number, string> = {
+  0: 'Domingo',
+  1: 'Segunda',
+  2: 'Terça',
+  3: 'Quarta',
+  4: 'Quinta',
+  5: 'Sexta',
+  6: 'Sábado',
+};
+
+/**
+ * Monta o nome da pasta de data no padrão novo "DD.MM (Dia) - FORMATO".
+ * Ex.: ("2025-04-08", "Carrossel") → "08.04 (Terça) - Carrossel".
+ * Sem sufixo → "08.04 (Terça)". Usa getUTCDay para não deslocar o dia por fuso.
+ *
+ * @param normalized data já normalizada em YYYY-MM-DD (use normalizeDate antes)
+ * @param folderSuffix tipo do post (ex.: "Carrossel", "Reels")
+ */
+export function formatDateFolder(normalized: string, folderSuffix?: string): string {
+  const [, mm, dd] = normalized.split('-');
+  // UTC para evitar deslocamento de fuso ao derivar o dia da semana
+  const dow = new Date(`${normalized}T00:00:00Z`).getUTCDay();
+  const dia = DIAS_SEMANA[dow];
+  const base = `${dd}.${mm} (${dia})`;
+  return folderSuffix ? `${base} - ${folderSuffix}` : base;
 }
 
 export const CONTENT_FOLDER_NAMES = [
@@ -101,6 +137,20 @@ export const CONTENT_FOLDER_NAMES = [
   'C. Conteúdo',
   'Cronograma de Conteudo',
   'C. Conteudo',
+];
+
+// --- Estrutura nova (migração por ondas) ---
+// Dentro do Shared Drive "Clientes", o folder do cliente (novo, COM ponto no "Dra.")
+// ganha a subpasta "05 - Criativos — <Cliente>" (travessão longo). O conteúdo de
+// feed orgânico fica em:
+//   <Cliente> / 05 - Criativos — <Cliente> / Conteúdo Feed / <ANO> / NN. Mês / DD.MM (Dia) - FORMATO
+// Confirmado empiricamente na piloto (Dra. Amandia Marchetti). "05 - Criativos" é
+// SUBPASTA do cliente — não é pasta de topo em "Clientes".
+export const CRIATIVOS_PREFIX = '05 - Criativos';
+
+export const FEED_FOLDER_NAMES = [
+  'Conteúdo Feed',
+  'Conteudo Feed',
 ];
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';

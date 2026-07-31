@@ -21179,13 +21179,34 @@ var MESES = {
 function monthFolderName(mesNum) {
   const nome = MESES[mesNum];
   if (!nome) throw new Error(`Mes invalido '${mesNum}'.`);
-  return `${String(mesNum).padStart(2, "0")}. ${nome.toUpperCase()}`;
+  return `${String(mesNum).padStart(2, "0")}. ${nome}`;
+}
+var DIAS_SEMANA = {
+  0: "Domingo",
+  1: "Segunda",
+  2: "Ter\xE7a",
+  3: "Quarta",
+  4: "Quinta",
+  5: "Sexta",
+  6: "S\xE1bado"
+};
+function formatDateFolder(normalized, folderSuffix) {
+  const [, mm, dd] = normalized.split("-");
+  const dow = (/* @__PURE__ */ new Date(`${normalized}T00:00:00Z`)).getUTCDay();
+  const dia = DIAS_SEMANA[dow];
+  const base = `${dd}.${mm} (${dia})`;
+  return folderSuffix ? `${base} - ${folderSuffix}` : base;
 }
 var CONTENT_FOLDER_NAMES = [
   "Cronograma de Conte\xFAdo",
   "C. Conte\xFAdo",
   "Cronograma de Conteudo",
   "C. Conteudo"
+];
+var CRIATIVOS_PREFIX = "05 - Criativos";
+var FEED_FOLDER_NAMES = [
+  "Conte\xFAdo Feed",
+  "Conteudo Feed"
 ];
 var DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 
@@ -21486,6 +21507,35 @@ async function findContentFolder(token, parentId, driveId) {
   }
   return null;
 }
+function normalizeName(s) {
+  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function significantTokens(name) {
+  return normalizeName(name).split(" ").filter((t) => t.length >= 3 && t !== "dra" && t !== "dro" && t !== "dr");
+}
+async function findFoldersContains(token, searchText, parentId, driveId) {
+  const safeText = searchText.replace(/'/g, "\\'");
+  return listFolders(token, `name contains '${safeText}' and ${folderQuery(parentId)}`, 50, driveId);
+}
+async function findCriativosFolder(token, clientesId, clientName, driveId) {
+  const tokens = significantTokens(clientName);
+  if (tokens.length === 0) return null;
+  const anchor = tokens.reduce((a, b) => b.length > a.length ? b : a);
+  const candidates = await findFoldersContains(token, anchor, clientesId, driveId);
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    const sa = tokens.filter((t) => normalizeName(a.name).includes(t)).length;
+    const sb = tokens.filter((t) => normalizeName(b.name).includes(t)).length;
+    return sb - sa;
+  });
+  for (const cand of candidates) {
+    const score = tokens.filter((t) => normalizeName(cand.name).includes(t)).length;
+    if (score === 0) continue;
+    const criativos = await findFolderContains(token, CRIATIVOS_PREFIX, cand.id, driveId);
+    if (criativos) return criativos;
+  }
+  return null;
+}
 async function createFolder(token, name, parentId) {
   const url = `${DRIVE_API_BASE}/files?supportsAllDrives=true&fields=id,name,webViewLink`;
   const resp = await fetch(url, {
@@ -21580,37 +21630,41 @@ async function uploadFile(token, filePath, parentId) {
     action: existing ? "updated" : "uploaded"
   };
 }
+async function ensureMonthDateFolder(token, anoId, mesNum, dateFolderName, driveId, steps) {
+  const pastaMes = await findOrCreateMonthFolder(token, mesNum, anoId, driveId, steps);
+  let pastaData = await findFolder(token, dateFolderName, pastaMes.id, driveId);
+  let created = false;
+  if (!pastaData) {
+    pastaData = await createFolder(token, dateFolderName, pastaMes.id);
+    created = true;
+    steps.push(`[data] ${dateFolderName} \u2014 criado -> ${pastaData.id}`);
+  } else {
+    steps.push(`[data] ${dateFolderName} -> ${pastaData.id}`);
+  }
+  const folderLink = pastaData.webViewLink || `https://drive.google.com/drive/folders/${pastaData.id}`;
+  return { folderId: pastaData.id, folderLink, created };
+}
 async function navigateToDateFolder(token, clientName, dateStr, startFolderId, folderSuffix) {
   const normalized = normalizeDate(dateStr);
   const parts = normalized.split("-");
   dateStr = normalized;
+  const ano = parts[0];
   const mesNum = parseInt(parts[1], 10);
   if (!MESES[mesNum]) throw new Error(`Mes invalido '${parts[1]}'.`);
+  const dateFolderName = formatDateFolder(dateStr, folderSuffix);
   const steps = [];
   if (startFolderId) {
     steps.push(`[override] startFolderId -> ${startFolderId} (${clientName})`);
-    const pastaMes2 = await findOrCreateMonthFolder(token, mesNum, startFolderId, void 0, steps);
-    const dateFolderName2 = folderSuffix ? `${dateStr} ${folderSuffix}` : dateStr;
-    let pastaData2 = await findFolder(token, dateFolderName2, pastaMes2.id);
-    let created2 = false;
-    if (!pastaData2) {
-      pastaData2 = await createFolder(token, dateFolderName2, pastaMes2.id);
-      created2 = true;
-      steps.push(`[data] ${dateFolderName2} \u2014 criado -> ${pastaData2.id}`);
-    } else {
-      steps.push(`[data] ${dateFolderName2} -> ${pastaData2.id}`);
-    }
-    const folderLink2 = pastaData2.webViewLink || `https://drive.google.com/drive/folders/${pastaData2.id}`;
-    return { folderId: pastaData2.id, folderLink: folderLink2, created: created2, steps };
+    const nav2 = await ensureMonthDateFolder(token, startFolderId, mesNum, dateFolderName, void 0, steps);
+    return { ...nav2, steps };
   }
-  const ano = parts[0];
   let driveId;
   const sharedDrive = await findSharedDrive(token, "Clientes");
   let clientesId;
   if (sharedDrive) {
     clientesId = sharedDrive.id;
     driveId = sharedDrive.id;
-    steps.push(`[1/7] Clientes (Shared Drive) -> ${clientesId}`);
+    steps.push(`[1] Clientes (Shared Drive) -> ${clientesId}`);
   } else {
     const folders = await listFolders(
       token,
@@ -21621,53 +21675,65 @@ async function navigateToDateFolder(token, clientName, dateStr, startFolderId, f
       throw new Error("Pasta/Drive 'Clientes' nao encontrado. Verifique se foi compartilhado com o service account.");
     }
     clientesId = folders[0].id;
-    steps.push(`[1/7] Clientes (pasta) -> ${clientesId}`);
+    steps.push(`[1] Clientes (pasta) -> ${clientesId}`);
+  }
+  const criativos = await findCriativosFolder(token, clientesId, clientName, driveId);
+  if (criativos) {
+    steps.push(`[novo] ${criativos.name} -> ${criativos.id}`);
+    let feed = await findFolder(token, FEED_FOLDER_NAMES[0], criativos.id, driveId);
+    for (const alt of FEED_FOLDER_NAMES.slice(1)) {
+      if (!feed) feed = await findFolderContains(token, alt, criativos.id, driveId);
+    }
+    if (!feed) {
+      feed = await createFolder(token, FEED_FOLDER_NAMES[0], criativos.id);
+      steps.push(`[feed] ${FEED_FOLDER_NAMES[0]} \u2014 criado -> ${feed.id}`);
+    } else {
+      steps.push(`[feed] ${feed.name} -> ${feed.id}`);
+    }
+    let pastaAno2 = await findFolder(token, ano, feed.id, driveId);
+    if (!pastaAno2) {
+      pastaAno2 = await createFolder(token, ano, feed.id);
+      steps.push(`[ano] ${ano} \u2014 criado -> ${pastaAno2.id}`);
+    } else {
+      steps.push(`[ano] ${ano} -> ${pastaAno2.id}`);
+    }
+    const nav2 = await ensureMonthDateFolder(token, pastaAno2.id, mesNum, dateFolderName, driveId, steps);
+    return { ...nav2, steps };
   }
   let cliente = await findFolder(token, clientName, clientesId, driveId);
   if (!cliente) cliente = await findFolderContains(token, clientName, clientesId, driveId);
   if (!cliente) {
     throw new Error(`Pasta do cliente '${clientName}' nao encontrada dentro de 'Clientes'.`);
   }
-  steps.push(`[2/7] ${cliente.name} -> ${cliente.id}`);
+  steps.push(`[2] ${cliente.name} -> ${cliente.id}`);
   const conteudo = await findContentFolder(token, cliente.id, driveId);
   if (!conteudo) {
     throw new Error(`Pasta de conteudo nao encontrada (${CONTENT_FOLDER_NAMES.join(" / ")}).`);
   }
-  steps.push(`[3/7] ${conteudo.name} -> ${conteudo.id}`);
+  steps.push(`[3] ${conteudo.name} -> ${conteudo.id}`);
   let pastaAno = await findFolder(token, ano, conteudo.id, driveId);
   if (pastaAno) {
-    steps.push(`[4/7] Artes \u2014 pulado (ano encontrado direto no Conteudo)`);
-    steps.push(`[5/7] ${ano} -> ${pastaAno.id}`);
+    steps.push(`[artes] pulado (ano encontrado direto no Conteudo)`);
+    steps.push(`[ano] ${ano} -> ${pastaAno.id}`);
   } else {
     let artes = await findFolder(token, "Artes", conteudo.id, driveId);
     if (!artes) artes = await findFolderContains(token, "Artes", conteudo.id, driveId);
     if (!artes) {
       artes = await createFolder(token, "Artes", conteudo.id);
-      steps.push(`[4/7] Artes \u2014 criado -> ${artes.id}`);
+      steps.push(`[artes] Artes \u2014 criado -> ${artes.id}`);
     } else {
-      steps.push(`[4/7] ${artes.name} -> ${artes.id}`);
+      steps.push(`[artes] ${artes.name} -> ${artes.id}`);
     }
     pastaAno = await findFolder(token, ano, artes.id, driveId);
     if (!pastaAno) {
       pastaAno = await createFolder(token, ano, artes.id);
-      steps.push(`[5/7] ${ano} \u2014 criado -> ${pastaAno.id}`);
+      steps.push(`[ano] ${ano} \u2014 criado -> ${pastaAno.id}`);
     } else {
-      steps.push(`[5/7] ${ano} -> ${pastaAno.id}`);
+      steps.push(`[ano] ${ano} -> ${pastaAno.id}`);
     }
   }
-  const pastaMes = await findOrCreateMonthFolder(token, mesNum, pastaAno.id, driveId, steps);
-  const dateFolderName = folderSuffix ? `${dateStr} ${folderSuffix}` : dateStr;
-  let pastaData = await findFolder(token, dateFolderName, pastaMes.id, driveId);
-  let created = false;
-  if (!pastaData) {
-    pastaData = await createFolder(token, dateFolderName, pastaMes.id);
-    created = true;
-    steps.push(`[7/7] ${dateFolderName} \u2014 criado -> ${pastaData.id}`);
-  } else {
-    steps.push(`[7/7] ${dateFolderName} -> ${pastaData.id}`);
-  }
-  const folderLink = pastaData.webViewLink || `https://drive.google.com/drive/folders/${pastaData.id}`;
-  return { folderId: pastaData.id, folderLink, created, steps };
+  const nav = await ensureMonthDateFolder(token, pastaAno.id, mesNum, dateFolderName, driveId, steps);
+  return { ...nav, steps };
 }
 async function uploadToDrive(params) {
   const { clientName, date: date3, files = [], dryRun = false, credentialsPath, startFolderId, folderSuffix } = params;
