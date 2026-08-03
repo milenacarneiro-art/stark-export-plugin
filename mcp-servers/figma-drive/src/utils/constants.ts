@@ -103,4 +103,15 @@ export const CONTENT_FOLDER_NAMES = [
   'C. Conteudo',
 ];
 
+// Estrutura nova (migração de 02/08/2026): a pasta do cliente passou a ter
+// subpastas numeradas ("01 - Documentos" ... "05 - Criativos — <Cliente>") e as
+// artes de agenda vivem em "05 - Criativos / Conteúdo Feed / <ano> / <mês> / <data>".
+// "Cronograma de Conteúdo" não existe mais nos clientes migrados.
+export const CRIATIVOS_FOLDER_NAME = '05 - Criativos';
+
+export const FEED_FOLDER_NAMES = [
+  'Conteúdo Feed',
+  'Conteudo Feed',
+];
+
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';

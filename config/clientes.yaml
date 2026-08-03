@@ -14,6 +14,14 @@ clickup_list_id: "901324888130"
 clickup_status_final: "ENVIO PENDENTE"
 
 clientes:
+  # Estrutura nova (migração 02/08/2026): o plugin acha sozinho
+  # "05 - Criativos / Conteúdo Feed / <ano>". Só precisa de drive_pasta_ano_id
+  # quando o cliente tem MAIS DE UMA pasta de ano (ex: "2026 AGENDAS" +
+  # "2026 CRIATIVOS") — aí o plugin se recusa a escolher e pede o ID.
+  # ⚠️ drive_pasta_ano_id é por ano: revisar na virada para 2027.
+  "Dr Rodrigo Gomide":
+    drive_pasta_ano_id: "1mddMujinwxS7R1nPQSQSdC_WvlcpF2PW" # Conteúdo Feed / 2026 CRIATIVOS
+
   # "Dr. João Exemplo":
   #   drive_nome: "Dr. João"            # nome exato da pasta no Drive (se diferente do frame)
   #   drive_pasta_ano_id: "1ABC...xyz"     # opcional — ID da pasta do ano para estrutura não-padrão

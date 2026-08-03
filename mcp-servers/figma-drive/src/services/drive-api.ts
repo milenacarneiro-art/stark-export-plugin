@@ -8,6 +8,8 @@ import {
   MESES,
   monthFolderName,
   CONTENT_FOLDER_NAMES,
+  CRIATIVOS_FOLDER_NAME,
+  FEED_FOLDER_NAMES,
   normalizeDate,
 } from '../utils/constants.js';
 
@@ -100,6 +102,61 @@ async function findContentFolder(token: string, parentId: string, driveId?: stri
   for (const name of CONTENT_FOLDER_NAMES) {
     const folder = await findFolderContains(token, name, parentId, driveId);
     if (folder) return folder;
+  }
+  return null;
+}
+
+/**
+ * Estrutura nova (migração 02/08/2026): "05 - Criativos — <Cliente>" / "Conteúdo Feed".
+ * Retorna null quando o cliente ainda está na estrutura legada (Cronograma de Conteúdo).
+ */
+async function findCriativosFeedFolder(
+  token: string,
+  parentId: string,
+  driveId?: string,
+): Promise<{ criativos: DriveFolder; feed: DriveFolder } | null> {
+  let criativos = await findFolder(token, CRIATIVOS_FOLDER_NAME, parentId, driveId);
+  if (!criativos) criativos = await findFolderContains(token, CRIATIVOS_FOLDER_NAME, parentId, driveId);
+  if (!criativos) return null;
+
+  for (const nome of FEED_FOLDER_NAMES) {
+    const feed = await findFolder(token, nome, criativos.id, driveId);
+    if (feed) return { criativos, feed };
+  }
+  for (const nome of FEED_FOLDER_NAMES) {
+    const feed = await findFolderContains(token, nome, criativos.id, driveId);
+    if (feed) return { criativos, feed };
+  }
+  return null;
+}
+
+/**
+ * Acha a pasta do ano. Nem todo cliente usa o ano puro ("2026"): alguns têm
+ * "2026 AGENDAS" + "2026 CRIATIVOS" lado a lado. Com mais de um candidato NÃO
+ * escolhemos por conta própria — subir a agenda na pasta errada é pior que falhar.
+ */
+async function resolveYearFolder(
+  token: string,
+  parentId: string,
+  ano: string,
+  driveId?: string,
+): Promise<DriveFolder | null> {
+  const exact = await findFolder(token, ano, parentId, driveId);
+  if (exact) return exact;
+
+  const candidates = await listFolders(
+    token,
+    `name contains '${ano}' and ${folderQuery(parentId)}`,
+    10,
+    driveId,
+  );
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) {
+    const lista = candidates.map((c) => `"${c.name}" (${c.id})`).join(', ');
+    throw new Error(
+      `Mais de uma pasta candidata para o ano ${ano}: ${lista}. ` +
+      'Passe startFolderId com o ID da pasta correta para nao subir no lugar errado.'
+    );
   }
   return null;
 }
@@ -308,32 +365,55 @@ async function navigateToDateFolder(
   }
   steps.push(`[2/7] ${cliente.name} -> ${cliente.id}`);
 
-  const conteudo = await findContentFolder(token, cliente.id, driveId);
-  if (!conteudo) {
-    throw new Error(`Pasta de conteudo nao encontrada (${CONTENT_FOLDER_NAMES.join(' / ')}).`);
-  }
-  steps.push(`[3/7] ${conteudo.name} -> ${conteudo.id}`);
+  // Estrutura nova primeiro: 05 - Criativos / Conteúdo Feed / ano.
+  // Fallback para a legada (Cronograma de Conteúdo / Artes / ano) — nem todo
+  // cliente foi migrado.
+  let pastaAno: DriveFolder | null = null;
+  const criativosFeed = await findCriativosFeedFolder(token, cliente.id, driveId);
 
-  let pastaAno = await findFolder(token, ano, conteudo.id, driveId);
-  if (pastaAno) {
-    steps.push(`[4/7] Artes — pulado (ano encontrado direto no Conteudo)`);
-    steps.push(`[5/7] ${ano} -> ${pastaAno.id}`);
-  } else {
-    let artes = await findFolder(token, 'Artes', conteudo.id, driveId);
-    if (!artes) artes = await findFolderContains(token, 'Artes', conteudo.id, driveId);
-    if (!artes) {
-      artes = await createFolder(token, 'Artes', conteudo.id);
-      steps.push(`[4/7] Artes — criado -> ${artes.id}`);
-    } else {
-      steps.push(`[4/7] ${artes.name} -> ${artes.id}`);
-    }
+  if (criativosFeed) {
+    steps.push(`[3/7] ${criativosFeed.criativos.name} / ${criativosFeed.feed.name} -> ${criativosFeed.feed.id}`);
+    steps.push('[4/7] Artes — pulado (estrutura nova)');
 
-    pastaAno = await findFolder(token, ano, artes.id, driveId);
+    pastaAno = await resolveYearFolder(token, criativosFeed.feed.id, ano, driveId);
     if (!pastaAno) {
-      pastaAno = await createFolder(token, ano, artes.id);
+      pastaAno = await createFolder(token, ano, criativosFeed.feed.id);
       steps.push(`[5/7] ${ano} — criado -> ${pastaAno.id}`);
     } else {
+      steps.push(`[5/7] ${pastaAno.name} -> ${pastaAno.id}`);
+    }
+  } else {
+    const conteudo = await findContentFolder(token, cliente.id, driveId);
+    if (!conteudo) {
+      throw new Error(
+        `Pasta de conteudo nao encontrada em '${cliente.name}'. ` +
+        `Estrutura nova: '${CRIATIVOS_FOLDER_NAME}' / '${FEED_FOLDER_NAMES[0]}'. ` +
+        `Estrutura legada: ${CONTENT_FOLDER_NAMES.join(' / ')}.`
+      );
+    }
+    steps.push(`[3/7] ${conteudo.name} -> ${conteudo.id}`);
+
+    pastaAno = await findFolder(token, ano, conteudo.id, driveId);
+    if (pastaAno) {
+      steps.push(`[4/7] Artes — pulado (ano encontrado direto no Conteudo)`);
       steps.push(`[5/7] ${ano} -> ${pastaAno.id}`);
+    } else {
+      let artes = await findFolder(token, 'Artes', conteudo.id, driveId);
+      if (!artes) artes = await findFolderContains(token, 'Artes', conteudo.id, driveId);
+      if (!artes) {
+        artes = await createFolder(token, 'Artes', conteudo.id);
+        steps.push(`[4/7] Artes — criado -> ${artes.id}`);
+      } else {
+        steps.push(`[4/7] ${artes.name} -> ${artes.id}`);
+      }
+
+      pastaAno = await findFolder(token, ano, artes.id, driveId);
+      if (!pastaAno) {
+        pastaAno = await createFolder(token, ano, artes.id);
+        steps.push(`[5/7] ${ano} — criado -> ${pastaAno.id}`);
+      } else {
+        steps.push(`[5/7] ${ano} -> ${pastaAno.id}`);
+      }
     }
   }
 
