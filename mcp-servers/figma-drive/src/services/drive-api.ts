@@ -177,6 +177,35 @@ async function findCriativosFolder(
   return null;
 }
 
+/**
+ * Acha a pasta do ANO. Nem todo cliente usa o ano puro ("2026"): alguns têm
+ * "2026 AGENDAS" e "2026 CRIATIVOS" lado a lado, sem nenhuma "2026". Com mais de um
+ * candidato NÃO escolhemos por conta própria — o chamador precisa passar startFolderId
+ * (ou fixar drive_pasta_ano_id no clientes.yaml). Subir a agenda na pasta errada do
+ * cliente é pior que falhar. Retorna null quando não existe candidato (aí o chamador cria).
+ */
+async function resolveYearFolder(
+  token: string,
+  parentId: string,
+  ano: string,
+  driveId?: string,
+): Promise<DriveFolder | null> {
+  const exact = await findFolder(token, ano, parentId, driveId);
+  if (exact) return exact;
+
+  const candidates = await findFoldersContains(token, ano, parentId, driveId);
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) {
+    const lista = candidates.map((c) => `"${c.name}" (${c.id})`).join(', ');
+    throw new Error(
+      `Mais de uma pasta candidata para o ano ${ano}: ${lista}. ` +
+      'Passe startFolderId com o ID da pasta correta (ou fixe drive_pasta_ano_id ' +
+      'no clientes.yaml) para nao subir no lugar errado.'
+    );
+  }
+  return null;
+}
+
 async function createFolder(token: string, name: string, parentId: string): Promise<DriveFolder> {
   const url = `${DRIVE_API_BASE}/files?supportsAllDrives=true&fields=id,name,webViewLink`;
   const resp = await fetch(url, {
@@ -407,12 +436,12 @@ async function navigateToDateFolder(
       steps.push(`[feed] ${feed.name} -> ${feed.id}`);
     }
 
-    let pastaAno = await findFolder(token, ano, feed.id, driveId);
+    let pastaAno = await resolveYearFolder(token, feed.id, ano, driveId);
     if (!pastaAno) {
       pastaAno = await createFolder(token, ano, feed.id);
       steps.push(`[ano] ${ano} — criado -> ${pastaAno.id}`);
     } else {
-      steps.push(`[ano] ${ano} -> ${pastaAno.id}`);
+      steps.push(`[ano] ${pastaAno.name} -> ${pastaAno.id}`);
     }
 
     const nav = await ensureMonthDateFolder(token, pastaAno.id, mesNum, dateFolderName, driveId, steps);
@@ -430,7 +459,11 @@ async function navigateToDateFolder(
 
   const conteudo = await findContentFolder(token, cliente.id, driveId);
   if (!conteudo) {
-    throw new Error(`Pasta de conteudo nao encontrada (${CONTENT_FOLDER_NAMES.join(' / ')}).`);
+    throw new Error(
+      `Pasta de conteudo nao encontrada em '${cliente.name}'. ` +
+      `Estrutura nova: '${CRIATIVOS_PREFIX}' / '${FEED_FOLDER_NAMES[0]}'. ` +
+      `Estrutura legada: ${CONTENT_FOLDER_NAMES.join(' / ')}.`
+    );
   }
   steps.push(`[3] ${conteudo.name} -> ${conteudo.id}`);
 
