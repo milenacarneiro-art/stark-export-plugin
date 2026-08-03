@@ -21536,6 +21536,19 @@ async function findCriativosFolder(token, clientesId, clientName, driveId) {
   }
   return null;
 }
+async function resolveYearFolder(token, parentId, ano, driveId) {
+  const exact = await findFolder(token, ano, parentId, driveId);
+  if (exact) return exact;
+  const candidates = await findFoldersContains(token, ano, parentId, driveId);
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) {
+    const lista = candidates.map((c) => `"${c.name}" (${c.id})`).join(", ");
+    throw new Error(
+      `Mais de uma pasta candidata para o ano ${ano}: ${lista}. Passe startFolderId com o ID da pasta correta (ou fixe drive_pasta_ano_id no clientes.yaml) para nao subir no lugar errado.`
+    );
+  }
+  return null;
+}
 async function createFolder(token, name, parentId) {
   const url = `${DRIVE_API_BASE}/files?supportsAllDrives=true&fields=id,name,webViewLink`;
   const resp = await fetch(url, {
@@ -21690,12 +21703,12 @@ async function navigateToDateFolder(token, clientName, dateStr, startFolderId, f
     } else {
       steps.push(`[feed] ${feed.name} -> ${feed.id}`);
     }
-    let pastaAno2 = await findFolder(token, ano, feed.id, driveId);
+    let pastaAno2 = await resolveYearFolder(token, feed.id, ano, driveId);
     if (!pastaAno2) {
       pastaAno2 = await createFolder(token, ano, feed.id);
       steps.push(`[ano] ${ano} \u2014 criado -> ${pastaAno2.id}`);
     } else {
-      steps.push(`[ano] ${ano} -> ${pastaAno2.id}`);
+      steps.push(`[ano] ${pastaAno2.name} -> ${pastaAno2.id}`);
     }
     const nav2 = await ensureMonthDateFolder(token, pastaAno2.id, mesNum, dateFolderName, driveId, steps);
     return { ...nav2, steps };
@@ -21708,7 +21721,9 @@ async function navigateToDateFolder(token, clientName, dateStr, startFolderId, f
   steps.push(`[2] ${cliente.name} -> ${cliente.id}`);
   const conteudo = await findContentFolder(token, cliente.id, driveId);
   if (!conteudo) {
-    throw new Error(`Pasta de conteudo nao encontrada (${CONTENT_FOLDER_NAMES.join(" / ")}).`);
+    throw new Error(
+      `Pasta de conteudo nao encontrada em '${cliente.name}'. Estrutura nova: '${CRIATIVOS_PREFIX}' / '${FEED_FOLDER_NAMES[0]}'. Estrutura legada: ${CONTENT_FOLDER_NAMES.join(" / ")}.`
+    );
   }
   steps.push(`[3] ${conteudo.name} -> ${conteudo.id}`);
   let pastaAno = await findFolder(token, ano, conteudo.id, driveId);
