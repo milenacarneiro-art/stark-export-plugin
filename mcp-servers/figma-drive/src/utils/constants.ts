@@ -56,15 +56,32 @@ export function getCredentialsPath(override?: string): string {
 }
 
 /**
+ * Remove colchetes decorativos que o time usa no nome do frame.
+ * O padrao documentado e "[DATA] - [NOME]" — com os colchetes literais — entao
+ * "[17-08-2026]" e "[Dr Rodrigo Gomide]" sao entrada valida, nao erro de digitacao.
+ */
+export function stripBrackets(input: string): string {
+  return input.trim().replace(/^\[\s*/, '').replace(/\s*\]$/, '').trim();
+}
+
+/**
  * Normaliza formatos de data do nome do frame para YYYY-MM-DD.
- *   DD-MM       ex: "27-05"      → "2026-05-27"  (ano corrente)
- *   DD-MM-AA    ex: "27-05-26"   → "2026-05-27"
- *   YYYY-MM-DD  ex: "2026-05-27" → "2026-05-27"
+ *   DD-MM        ex: "27-05"        → "2026-05-27"  (ano corrente)
+ *   DD-MM-AA     ex: "27-05-26"     → "2026-05-27"
+ *   DD-MM-AAAA   ex: "17-08-2026"   → "2026-08-17"
+ *   YYYY-MM-DD   ex: "2026-05-27"   → "2026-05-27"
+ * Aceita com ou sem colchetes: "[17-08-2026]" e o mesmo que "17-08-2026".
  */
 export function normalizeDate(input: string): string {
-  const trimmed = input.trim();
+  const trimmed = stripBrackets(input);
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+
+  // DD-MM-AAAA — precisa vir ANTES de DD-MM-AA, senao "17-08-2026" nunca casa
+  if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+    const [day, month, year] = trimmed.split('-');
+    return `${year}-${month}-${day}`;
+  }
 
   if (/^\d{2}-\d{2}-\d{2}$/.test(trimmed)) {
     const [day, month, yy] = trimmed.split('-');
@@ -79,7 +96,8 @@ export function normalizeDate(input: string): string {
 
   throw new Error(
     `Formato de data nao reconhecido: "${input}". ` +
-    'Use DD-MM, DD-MM-AA ou YYYY-MM-DD. Ex: "27-05", "27-05-26", "2026-05-27".'
+    'Use DD-MM, DD-MM-AA, DD-MM-AAAA ou YYYY-MM-DD. ' +
+    'Ex: "27-05", "27-05-26", "17-08-2026", "2026-05-27".'
   );
 }
 
