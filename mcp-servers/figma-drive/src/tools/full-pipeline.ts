@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { exportFigmaFrames, getFrameInfo, type FrameChild, type FrameInfo } from '../services/figma-api.js';
 import { uploadToDrive } from '../services/drive-api.js';
-import { normalizeDate } from '../utils/constants.js';
+import { normalizeDate, stripBrackets } from '../utils/constants.js';
 
 export const fullPipelineSchema = z.object({
   figmaUrl: z.string().describe(
@@ -61,7 +61,10 @@ function parseFrameName(frameName: string): { date: string; clientName: string }
     );
   }
   const rawDate = frameName.substring(0, sepIndex).trim();
-  const clientName = frameName.substring(sepIndex + 3).trim();
+  // O padrao documentado e "[DATA] - [NOME]": os colchetes fazem parte do nome real
+  // do frame e precisam sair dos dois lados, senao o cliente vira "[Dr Fulano]" e a
+  // busca da pasta no Drive nao acha nada.
+  const clientName = stripBrackets(frameName.substring(sepIndex + 3));
   return { date: normalizeDate(rawDate), clientName };
 }
 

@@ -21146,9 +21146,16 @@ function getCredentialsPath(override) {
     `Arquivo de credenciais Google nao encontrado: ${candidate}. Rode /stark-export:setup para copiar o credentials.json para o lugar certo.`
   );
 }
+function stripBrackets(input) {
+  return input.trim().replace(/^\[\s*/, "").replace(/\s*\]$/, "").trim();
+}
 function normalizeDate(input) {
-  const trimmed = input.trim();
+  const trimmed = stripBrackets(input);
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+    const [day, month, year] = trimmed.split("-");
+    return `${year}-${month}-${day}`;
+  }
   if (/^\d{2}-\d{2}-\d{2}$/.test(trimmed)) {
     const [day, month, yy] = trimmed.split("-");
     return `20${yy}-${month}-${day}`;
@@ -21159,7 +21166,7 @@ function normalizeDate(input) {
     return `${year}-${month}-${day}`;
   }
   throw new Error(
-    `Formato de data nao reconhecido: "${input}". Use DD-MM, DD-MM-AA ou YYYY-MM-DD. Ex: "27-05", "27-05-26", "2026-05-27".`
+    `Formato de data nao reconhecido: "${input}". Use DD-MM, DD-MM-AA, DD-MM-AAAA ou YYYY-MM-DD. Ex: "27-05", "27-05-26", "17-08-2026", "2026-05-27".`
   );
 }
 var MESES = {
@@ -21845,7 +21852,7 @@ function parseFrameName(frameName) {
     );
   }
   const rawDate = frameName.substring(0, sepIndex).trim();
-  const clientName = frameName.substring(sepIndex + 3).trim();
+  const clientName = stripBrackets(frameName.substring(sepIndex + 3));
   return { date: normalizeDate(rawDate), clientName };
 }
 var CONTAINER_TYPES = /* @__PURE__ */ new Set(["FRAME", "COMPONENT", "INSTANCE", "GROUP", "SECTION"]);
