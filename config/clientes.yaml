@@ -10,8 +10,64 @@
 # Lista do ClickUp onde estão as tarefas de agenda
 clickup_list_id: "901324888130"
 
-# Status aplicado após o export
-clickup_status_final: "ENVIO PENDENTE"
+# ---------------------------------------------------------------------------
+# STATUS APLICADO APÓS O EXPORT
+# ---------------------------------------------------------------------------
+# 🔴 "ENVIO PENDENTE" SAIU DO FLUXO (decisão do Ângelo, 19/08/2026).
+# O status ainda existe na lista 3.0, mas a skill NÃO o usa mais.
+#
+# O nome enganava: parecia "pronto, falta enviar", mas na prática marcava
+# "chegou o briefing, falta produzir". Uma varredura do Figma em 20/08 confirmou:
+# das 19 tarefas nesse status, 11 tinham a arte pronta e parada, e 8 não tinham
+# arte nenhuma. Peça pronta ficava travada por dias por causa do rótulo.
+#
+# Regra: agenda enviada = "edição concluída" (3.0) ou "em revisão" (3.1). Sempre.
+#
+# ⚠️ O status DEPENDE DA LISTA — as duas agendas coexistem com status diferentes.
+# A 3.1 nunca teve status customizados: usa os default do space
+# (backlog · a fazer · em andamento · em revisão · bloqueado · cancelado · concluído).
+# "edição concluída" NÃO existe lá — a chamada falha com "Status does not exist".
+# ➡️ Conferir em qual lista a tarefa está ANTES de aplicar o status.
+
+clickup_status_final: "edição concluída"          # fallback — lista 3.0
+clickup_status_final_por_lista:
+  "901324888130": "edição concluída"              # Agenda de Postagem 3.0
+  "901327264965": "em revisão"                    # Agenda de Postagem 3.1 — ver handoff abaixo
+
+# Exceção: peça exportada mas INCOMPLETA (falta material que a copy vai indicar).
+# Só usar quando o Ângelo sinalizar explicitamente.
+clickup_status_incompleto_por_lista:
+  "901324888130": "aguardando material"           # 3.0
+  "901327264965": "bloqueado"                     # 3.1
+
+# ---------------------------------------------------------------------------
+# 🔴 HANDOFF PARA A COPY — SÓ NA AGENDA 3.1 (regra do Ângelo, 2026-08-20)
+# ---------------------------------------------------------------------------
+# Na 3.1 o envio do criativo NÃO encerra a tarefa: ela passa para a copy revisar.
+#
+#   1. status  -> "em revisão"
+#   2. assignee-> a COPY, que é o responsável da TAREFA-MÃE da semana
+#
+# Cada peça da 3.1 é subtarefa de uma mãe semanal por cliente
+# ("Semana DD/MM a DD/MM | Dr. Fulano"), e quem está atribuído nela é a copy.
+# Verificado em 20/08/2026: a tarefa 86ak2ctj4 tem mãe 86ak2crvc, atribuída a
+# Evany Bandeira — a mesma pessoa que criou as subtarefas e comentou pedindo
+# material.
+#
+# ➡️ Ler `parent` da tarefa, buscar a mãe e usar o `assignees[0]` dela.
+# ❌ NÃO usar o custom field "Copy Alocado": na 3.1 ele não é a fonte.
+#
+# Ciclo de alteração: a copy devolve a tarefa para o designer; depois do ajuste,
+# o designer repete os 2 passos (volta para a copy, em revisão).
+#
+# ⚠️ A 3.0 NÃO muda: continua "edição concluída" e o responsável permanece.
+clickup_handoff_copy_por_lista:
+  "901327264965":
+    status: "em revisão"
+    origem_responsavel: "assignee_da_tarefa_mae"
+    # Mãe sem responsável, ou tarefa sem parent: NÃO adivinhar. Aplicar o status,
+    # manter o responsável atual e sinalizar no relatório para o Ângelo resolver.
+    sem_copy: "manter_responsavel_e_avisar"
 
 clientes:
   # Na estrutura nova o plugin acha sozinho "05 - Criativos / Conteúdo Feed / <ano>".

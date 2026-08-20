@@ -4,7 +4,8 @@ description: >
   Exporta agendas do Figma para o Google Drive e notifica pelo ClickUp.
   Use quando terminar uma arte no Figma: cole o link do frame, a skill revisa a
   arte (gramática e nudez), exporta como PNG, sobe na pasta certa do Drive,
-  comenta o link na tarefa do ClickUp e muda o status para ENVIO PENDENTE.
+  comenta o link na tarefa do ClickUp e aplica o status final da lista
+  (3.0: edição concluída · 3.1: em revisão + handoff para a copy).
 user-invocable: true
 ---
 
@@ -48,7 +49,7 @@ Se `~/.stark-export/config.json` ou `~/.stark-export/credentials.json` não exis
 ### 2. Config do cliente
 
 Ler `${CLAUDE_PLUGIN_ROOT}/config/clientes.yaml` **uma vez** no início:
-- `clickup_list_id` e `clickup_status_final`
+- `clickup_list_id`, `clickup_status_final_por_lista` e `clickup_handoff_copy_por_lista`
 - O cliente e a data de cada tarefa vêm do `frameName` retornado pela revisão da Bia (passo 3). Com o cliente identificado (fuzzy match no nome): `drive_nome` → `clientName`, `drive_pasta_ano_id` → `startFolderId`, `clickup_alias` → nome a usar na busca do ClickUp. Cliente fora do config → não passar `clientName` nem `startFolderId` (o tool usa o nome do frame).
 
 ### 3. Revisão de Arte — Bia (antes de exportar, sempre)
@@ -106,7 +107,27 @@ figma_to_drive({
 2. Ler os `assignees` da **tarefa-mãe** da subtarefa (para o @-mention; se não houver, omitir o prefixo).
 3. `clickup_create_task_comment` — **obrigatório, antes do status**:
    `@[responsável] ✅ Agendas exportadas e enviadas para o Drive do cliente. 📁 [folderLink]`
-4. Só após o comentário confirmado: `clickup_update_task` → status `clickup_status_final`.
+4. Só após o comentário confirmado: `clickup_update_task` → status da lista.
+
+   🔴 **O status DEPENDE DA LISTA.** Ler `clickup_status_final_por_lista`:
+
+   | Lista | Status | Responsável |
+   |---|---|---|
+   | **3.0** `901324888130` | `edição concluída` | não muda |
+   | **3.1** `901327264965` | `em revisão` | 🔴 **trocar para a COPY** |
+
+   ⚠️ `edição concluída` **não existe** na 3.1 — a chamada falha com
+   `Status does not exist`. Conferir a lista da tarefa ANTES de aplicar.
+
+5. **Só na 3.1 — handoff para a copy.** O envio não encerra a tarefa: ela passa
+   para a copy revisar. A copy é o **responsável da tarefa-mãe** da semana
+   (`Semana DD/MM a DD/MM | Dr. Fulano`) — a mesma mãe já lida no passo 2.
+   Trocar o `assignees` da subtarefa para o `assignees[0]` da mãe.
+
+   Mãe sem responsável, ou tarefa sem `parent`: **não adivinhar**. Aplicar o
+   status, manter o responsável atual e sinalizar no resumo final.
+
+   Ciclo de alteração: a copy devolve a tarefa; depois do ajuste, repetir 4 e 5.
 
 ### 6. Resumo final
 
